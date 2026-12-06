@@ -34,6 +34,7 @@ An [Indigo Domotics](https://www.indigodomo.com/) plugin for monitoring a 3rd-ge
 | `currentAlerts` | Any active alerts, comma-separated, or `None` |
 | `notReadyReasons` | Why the EVSE isn't ready to charge, if applicable, or `None` |
 | `evseState` | Raw numeric EVSE state code - not decoded into a label, since its meaning isn't documented anywhere (see Architecture) |
+| `reachable` | `True` while the Wall Connector is answering polls. Turns `False` after 5 failed vitals polls in a row (about 3 minutes at the default interval) and back to `True` on the next good poll. Use a trigger on this state ("Reachable Changed") to get alerted when automations that rely on the power/vehicle readings have gone blind. A single dropped poll never trips it |
 | `lifetimeEnergy` | Total energy delivered over the unit's lifetime (kWh) |
 | `chargeStarts` | Number of charging sessions started |
 | `contactorCycles` | Number of times the contactor has cycled |
@@ -54,6 +55,11 @@ http://<your-indigo-host>:8176/message/com.coolcaper.teslawallconnector/dashboar
 ```
 
 Shows current status (Charging/Connected/Not Connected), power, session energy/time, grid voltage/frequency, temperatures, alerts, and lifetime/connectivity stats - self-refreshes every 5 seconds, no login required (same LAN-only trust model as the Wall Connector's own local API). If you have more than one Wall Connector device configured, a picker lets you switch between them.
+
+## Changelog
+
+- **2026.3.0** - New `reachable` state (see above), written after several consecutive failed polls instead of on the first miss. Logs one error when it goes false and one info line when the unit comes back.
+- **2026.2.1** - Fix crash when `current_alerts` contains non-string items.
 
 ## Credits
 

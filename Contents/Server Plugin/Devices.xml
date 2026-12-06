@@ -107,6 +107,11 @@
                 <TriggerLabel>EVSE State Code Changed</TriggerLabel>
                 <ControlPageLabel>EVSE State Code</ControlPageLabel>
             </State>
+            <State id="reachable">
+                <ValueType>Boolean</ValueType>
+                <TriggerLabel>Reachable Changed</TriggerLabel>
+                <ControlPageLabel>Reachable</ControlPageLabel>
+            </State>
             <State id="lifetimeEnergy">
                 <ValueType>Number</ValueType>
                 <TriggerLabel>Lifetime Energy Changed</TriggerLabel>

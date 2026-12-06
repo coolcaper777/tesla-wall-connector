@@ -47,6 +47,13 @@ DEFAULT_POLL_INTERVAL = 30
 SLOW_POLL_INTERVAL = 300      # seconds (5 min) - lifetime/wifi_status
 VERSION_POLL_INTERVAL = 3600  # seconds (1 hour) - version/firmware
 
+# How many vitals polls in a row must fail before the `reachable` state turns
+# False. At the default 30s poll interval plus the 10s HTTP timeout this is
+# roughly 3 minutes - long enough that a single dropped poll doesn't raise an
+# alarm, short enough that automations relying on the Wall Connector's power
+# reading are told it has gone blind well before it matters.
+UNREACHABLE_AFTER_FAILED_POLLS = 5
+
 # Every state the wallConnector device carries, in display order - handed to
 # the dashboard page as one flat object per device (this plugin has no child
 # device types, unlike AlphaESS Modbus's Inverter/Solar/Battery/Grid split).
@@ -54,7 +61,7 @@ DASHBOARD_STATE_KEYS = [
     "vehicleConnected", "charging", "contactorClosed", "power", "vehicleCurrent",
     "gridVoltage", "gridFrequency", "sessionEnergy", "sessionTime",
     "handleTemp", "pcbaTemp", "mcuTemp", "currentAlerts", "notReadyReasons", "evseState",
-    "lifetimeEnergy", "chargeStarts", "contactorCycles", "alertCount", "uptime",
+    "reachable", "lifetimeEnergy", "chargeStarts", "contactorCycles", "alertCount", "uptime",
     "wifiConnected", "internetConnected", "wifiSignalStrength",
     "firmwareVersion", "serialNumber",
 ]
@@ -387,6 +394,7 @@ class Plugin(indigo.PluginBase):
         self._next_poll_at: dict = {}
         self._next_slow_poll_at: dict = {}
         self._next_version_poll_at: dict = {}
+        self._failed_polls: dict = {}
 
     def startup(self) -> None:
         """Called once when the plugin starts."""
@@ -451,6 +459,9 @@ class Plugin(indigo.PluginBase):
             # dev.configured is False for the moment between "New Device" and
             # Save being clicked (pluginProps are still empty then) - polling
             # during that window just produces a misleading "no IP" error.
+            # Make sure the `reachable` state exists on devices created before
+            # it was added (Indigo doesn't pick up new states by itself).
+            dev.stateListOrDisplayStateIdChanged()
             try:
                 self._poll_wall_connector(dev)
             except Exception:
@@ -466,6 +477,7 @@ class Plugin(indigo.PluginBase):
         self._next_poll_at.pop(dev.id, None)
         self._next_slow_poll_at.pop(dev.id, None)
         self._next_version_poll_at.pop(dev.id, None)
+        self._failed_polls.pop(dev.id, None)
 
     def validateDeviceConfigUi(self, valuesDict: indigo.Dict, typeId: str, devId: int) -> tuple:
         """Validate the New/Edit Device dialog before it's allowed to save.
@@ -591,6 +603,17 @@ class Plugin(indigo.PluginBase):
         vitals = self._get(address, "vitals")
         if vitals is None:
             dev.setErrorStateOnServer("Could not reach Wall Connector")
+            misses = self._failed_polls.get(dev.id, 0) + 1
+            self._failed_polls[dev.id] = misses
+            # `reachable` only goes False after several misses in a row, so an
+            # automation can trigger on it without being set off by one blip.
+            # Written once, on the crossing, rather than on every failed poll.
+            if misses == UNREACHABLE_AFTER_FAILED_POLLS:
+                self.logger.error(
+                    f"{dev.name}: no response from the Wall Connector for {misses} polls in a row - "
+                    f"marking it unreachable (its power and vehicle readings are now out of date)"
+                )
+                dev.updateStateOnServer("reachable", False)
             return
 
         try:
@@ -639,6 +662,7 @@ class Plugin(indigo.PluginBase):
                 # same posture as this user's AlphaESS Modbus plugin leaving
                 # its own undocumented battery_status register undecoded.
                 {"key": "evseState", "value": int(vitals["evse_state"])},
+                {"key": "reachable", "value": True},
             ]
         except (KeyError, TypeError) as e:
             self.logger.error(f"Unexpected vitals response shape from {dev.name} at {address}: {e}")
@@ -655,6 +679,8 @@ class Plugin(indigo.PluginBase):
 
         dev.updateStatesOnServer(states)
         dev.setErrorStateOnServer(None)
+        if self._failed_polls.pop(dev.id, 0) >= UNREACHABLE_AFTER_FAILED_POLLS:
+            self.logger.info(f"{dev.name}: Wall Connector is reachable again")
 
     def _poll_slow(self, dev: indigo.Device, address: str) -> list:
         """Fetch lifetime + wifi_status - called on SLOW_POLL_INTERVAL, not every poll.
