@@ -58,6 +58,7 @@ Shows current status (Charging/Connected/Not Connected), power, session energy/t
 
 ## Changelog
 
+- **2026.3.1** - The write that sets `reachable` to false no longer clears the device's "Could not reach Wall Connector" error flag, which had made it look healthy until the next failed poll.
 - **2026.3.0** - New `reachable` state (see above), written after several consecutive failed polls instead of on the first miss. Logs one error when it goes false and one info line when the unit comes back.
 - **2026.2.1** - Fix crash when `current_alerts` contains non-string items.
 

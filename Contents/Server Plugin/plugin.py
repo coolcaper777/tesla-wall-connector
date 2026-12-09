@@ -613,7 +613,10 @@ class Plugin(indigo.PluginBase):
                     f"{dev.name}: no response from the Wall Connector for {misses} polls in a row - "
                     f"marking it unreachable (its power and vehicle readings are now out of date)"
                 )
-                dev.updateStateOnServer("reachable", False)
+                # clearErrorState=False: a state write clears the device's error
+                # flag by default, which would hide the "Could not reach" error
+                # set above until the next failed poll.
+                dev.updateStateOnServer("reachable", value=False, clearErrorState=False)
             return
 
         try:
